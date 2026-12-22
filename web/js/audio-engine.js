@@ -21,12 +21,12 @@
     this.audio.preload = "auto";
     this.audio.loop = this.loop;
     this.audio.playsInline = true;
+    this.audio.src = this.src;
 
     this._audioCtx = null;
     this._synthTimer = null;
     this._synthStep = 0;
     this._beatTimer = null;
-    this._fileChecked = false;
     this._fileMissing = false;
 
     this._bindAudioEvents();
@@ -96,43 +96,10 @@
     this.onBeat(1);
   };
 
-  AudioEngine.prototype.checkFileExists = function () {
-    var self = this;
-    if (this._fileChecked) {
-      return Promise.resolve(!this._fileMissing);
-    }
-    this._fileChecked = true;
-
-    return fetch(this.src, { method: "HEAD", cache: "no-store" })
-      .then(function (res) {
-        if (!res.ok) {
-          self._fileMissing = true;
-          self.mode = "synth";
-          return false;
-        }
-        self._fileMissing = false;
-        self.mode = "file";
-        self.audio.src = self.src;
-        return true;
-      })
-      .catch(function () {
-        // file:// 直接双击打开等情况，尝试交由 <audio> 自行加载
-        self._fileMissing = false;
-        self.mode = "file";
-        self.audio.src = self.src;
-        return true;
-      });
-  };
-
   AudioEngine.prototype.tryAutoplay = function () {
-    var self = this;
-    return this.checkFileExists().then(function (exists) {
-      if (!exists) {
-        // 未放 MP3 时使用合成测试音效，也尝试直接播放（若被拦截则进入 blocked）
-        return self._playSynth(true);
-      }
-      return self._playFile();
-    });
+    // 直接交由 <audio> 发起流式加载，省去额外的 HEAD 网络往返延迟；
+    // 若文件缺失或解码失败，由 _playFile 的 catch 与 error 事件自动降级到内置合成音效
+    return this._playFile();
   };
 
   AudioEngine.prototype._playFile = function () {
@@ -322,7 +289,6 @@
     if (nextSrc === this.src) return;
     this.pause();
     this.src = nextSrc;
-    this._fileChecked = false;
     this._fileMissing = false;
     this.mode = "file";
     this.audio.src = nextSrc;
